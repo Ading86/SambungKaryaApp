@@ -93,11 +93,21 @@
             </section>
 
             @can('review', $c)
-                <section class="card p-6" x-data="{ r: 0 }"><h2 class="text-lg">Beri ulasan untuk {{ $t->display_name }}</h2>
-                    <form method="POST" action="{{ route('umkm.collaborations.review', $c) }}" class="mt-3 space-y-3">@csrf<input type="hidden" name="rating" :value="r">
-                        <div class="flex gap-1" role="radiogroup" aria-label="Rating">@for($i = 1; $i <= 5; $i++)<button type="button" role="radio" :aria-checked="r === {{ $i }}" @click="r = {{ $i }}" class="inline-flex size-11 items-center justify-center rounded-full hover:bg-mint-100" aria-label="{{ $i }} bintang"><x-icon name="star" class="size-7" ::class="r >= {{ $i }} ? 'fill-accent-500 text-accent-500' : 'text-ink-400'"/></button>@endfor</div>
+                <section class="card p-6" x-data="{ r: {{ (int) old('rating', 0) }}, hover: 0 }"><h2 class="text-lg">Beri ulasan untuk {{ $t->display_name }}</h2>
+                    <form method="POST" action="{{ route('umkm.collaborations.review', $c) }}" class="mt-3 space-y-3">@csrf
+                        <div class="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Rating" @mouseleave="hover = 0">
+                            @for($i = 1; $i <= 5; $i++)
+                                <label class="inline-flex size-11 cursor-pointer items-center justify-center rounded-full hover:bg-mint-100" @mouseenter="hover = {{ $i }}" @click="r = {{ $i }}" aria-label="{{ $i }} bintang">
+                                    <input type="radio" name="rating" value="{{ $i }}" x-model.number="r" class="sr-only" required>
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" class="size-7 shrink-0" :fill="(hover || r) >= {{ $i }} ? 'currentColor' : 'none'" :class="(hover || r) >= {{ $i }} ? 'fill-accent-500 text-accent-500' : 'text-ink-400'">
+                                        <path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>
+                                    </svg>
+                                </label>
+                            @endfor
+                            <span class="ml-2 text-sm font-bold text-ink-600" x-text="r ? r + ' / 5 bintang' : 'Pilih 1–5 bintang'"></span>
+                        </div>
                         @error('rating')<p class="field-error">{{ $message }}</p>@enderror
-                        <textarea name="body" rows="3" maxlength="500" class="field" placeholder="Ceritakan pengalaman singkat Anda (opsional)"></textarea><x-button type="submit" size="sm">Kirim ulasan</x-button></form></section>
+                        <textarea name="body" rows="3" maxlength="500" class="field" placeholder="Ceritakan pengalaman singkat Anda (opsional)">{{ old('body') }}</textarea><x-button type="submit" size="sm">Kirim ulasan</x-button></form></section>
             @elseif($c->review)<section class="card p-6"><h2 class="text-lg">Ulasan Anda</h2><p class="mt-1 font-bold text-accent-700">{{ $c->review->rating }}/5</p><p>{{ $c->review->body }}</p></section>@endif
         </div>
         <aside class="space-y-4">

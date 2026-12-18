@@ -58,8 +58,16 @@
         <form method="POST" action="{{ route('umkm.profile.update') }}" enctype="multipart/form-data"
               x-data="{
                   fileName: '',
+                  logoPreview: @js($profile->logo_path ? Storage::disk('public')->url($profile->logo_path) : ''),
                   storePhotoName: '',
                   storePreview: @js($profile->store_photo_path ? Storage::disk('public')->url($profile->store_photo_path) : ''),
+                  pickLogo(e) {
+                      const f = e.target.files[0];
+                      this.fileName = f ? f.name : '';
+                      if (f && f.type.startsWith('image/')) {
+                          this.logoPreview = URL.createObjectURL(f);
+                      }
+                  },
                   pickStorePhoto(e) {
                       const f = e.target.files[0];
                       if (!f) return;
@@ -79,11 +87,12 @@
 
             {{-- Logo Usaha --}}
             <div class="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-cream-50 p-4">
-                @if($profile->logo_path)
-                    <img src="{{ Storage::disk('public')->url($profile->logo_path) }}" alt="Logo {{ $profile->business_name }}" decoding="async" class="size-20 shrink-0 rounded-2xl object-cover">
-                @else
+                <template x-if="logoPreview">
+                    <img :src="logoPreview" alt="Logo {{ $profile->business_name }}" decoding="async" class="size-20 shrink-0 rounded-2xl border border-line bg-white object-contain p-1">
+                </template>
+                <template x-if="!logoPreview">
                     <span class="inline-flex size-20 shrink-0 items-center justify-center rounded-2xl bg-mint-100 text-forest-700"><x-icon name="store" class="size-8"/></span>
-                @endif
+                </template>
                 <div class="min-w-0 flex-1">
                     <span class="field-label">Logo usaha <span class="font-normal text-ink-600">(opsional)</span></span>
                     <label for="logo" class="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-forest-700/35 bg-white px-3.5 py-2 text-sm transition hover:border-forest-700 hover:bg-mint-50">
@@ -91,7 +100,7 @@
                             <x-icon name="upload" class="size-3.5"/>
                         </span>
                         <span class="min-w-0 flex-1 truncate text-xs font-semibold" :class="fileName ? 'text-forest-900' : 'text-ink-600'" x-text="fileName || 'Pilih logo (JPG, PNG, WEBP)...'"></span>
-                        <input id="logo" type="file" name="logo" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''">
+                        <input id="logo" type="file" name="logo" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="pickLogo($event)">
                     </label>
                     @error('logo')<p class="field-error">{{ $message }}</p>@enderror
                 </div>

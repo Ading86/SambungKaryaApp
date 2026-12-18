@@ -123,7 +123,7 @@ class FinanceController extends Controller
             'payments' => Payment::with('collaboration.project.umkmProfile', 'collaboration.talentProfile')
                 ->when(PaymentStatus::tryFrom((string) $request->query('status')), fn ($q, $s) => $q->where('status', $s->value))
                 ->latest()->paginate(12, ['*'], 'p')->withQueryString(),
-            'payouts' => Payout::with('talentProfile.user', 'bankAccount', 'collaboration.project')
+            'payouts' => Payout::with('talentProfile.user', 'talentProfile.defaultBankAccount', 'talentProfile.bankAccounts', 'bankAccount', 'collaboration.project')
                 ->when(PayoutStatus::tryFrom((string) $request->query('pstatus')), fn ($q, $s) => $q->where('status', $s->value))
                 ->orderByRaw("CASE status WHEN 'queued' THEN 0 WHEN 'processing' THEN 1 WHEN 'failed' THEN 2 WHEN 'transferred' THEN 3 ELSE 4 END")->latest()->paginate(12, ['*'], 'o')->withQueryString(),
             'refunds' => $refunds,
@@ -138,15 +138,27 @@ class FinanceController extends Controller
 
     public function transfer(Request $request, Payout $payout, PayoutService $service): RedirectResponse
     {
-        $d = $request->validate(['proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'], 'ref' => ['nullable', 'string', 'max:100']], [], ['proof' => 'bukti transfer', 'ref' => 'nomor referensi']);
-
         try {
-            $service->markTransferred($payout, $request->user(), $request->file('proof'), $d['ref'] ?? null);
+            $request->validate([
+                'proof' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            ], [
+                'proof.required' => 'Bukti transfer pembayaran wajib diunggah.',
+            ], [
+                'proof' => 'bukti transfer',
+            ]);
+
+            $service->markTransferred($payout, $request->user(), $request->file('proof'));
         } catch (ValidationException $e) {
-            return back()->with('error', collect($e->errors())->flatten()->first());
+            return back()->withErrors($e->errors())->with('error', collect($e->errors())->flatten()->first());
         }
 
-        return back()->with('success', 'Payout ditandai sudah ditransfer.');
+        if ($service->lastMailError) {
+            return back()
+                ->with('success', 'Payout ditandai sudah ditransfer.')
+                ->with('warning', 'Bukti transfer gagal dikirim ke email talenta: '.$service->lastMailError);
+        }
+
+        return back()->with('success', 'Payout ditandai sudah ditransfer dan bukti pembayaran dikirim ke email talenta.');
     }
 
     public function proof(Payout $payout)
@@ -158,23 +170,29 @@ class FinanceController extends Controller
 
     public function refund(Request $request, Payment $payment, PaymentService $service): RedirectResponse
     {
-        $d = $request->validate([
-            'note' => ['required', 'string', 'max:500'],
-            'ref' => ['nullable', 'string', 'max:100'],
-            'proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
-        ], [], [
-            'note' => 'alasan refund',
-            'ref' => 'nomor referensi transfer',
-            'proof' => 'bukti transfer refund',
-        ]);
-
         try {
-            $service->refund($payment, $request->user(), $d['note'], $d['ref'] ?? null, $request->file('proof'));
+            $d = $request->validate([
+                'note' => ['required', 'string', 'max:500'],
+                'proof' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            ], [
+                'proof.required' => 'Bukti transfer refund wajib diunggah.',
+            ], [
+                'note' => 'alasan refund',
+                'proof' => 'bukti transfer refund',
+            ]);
+
+            $service->refund($payment, $request->user(), $d['note'], null, $request->file('proof'));
         } catch (ValidationException $e) {
-            return back()->with('error', collect($e->errors())->flatten()->first());
+            return back()->withErrors($e->errors())->with('error', collect($e->errors())->flatten()->first());
         }
 
-        return back()->with('success', 'Refund berhasil diproses, dana dicatat telah dikembalikan ke UMKM dan slot proyek dilepas.');
+        if ($service->lastMailError) {
+            return back()
+                ->with('success', 'Refund berhasil diproses, dana dicatat telah dikembalikan ke UMKM dan slot proyek dilepas.')
+                ->with('warning', 'Bukti refund gagal dikirim ke email UMKM: '.$service->lastMailError);
+        }
+
+        return back()->with('success', 'Refund berhasil diproses, dana dicatat telah dikembalikan ke UMKM, slot proyek dilepas, dan bukti dikirim ke email UMKM.');
     }
 
     public function refundProof(Payment $payment)

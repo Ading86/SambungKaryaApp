@@ -10,6 +10,7 @@ use App\Models\Collaboration;
 use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\AppNotification;
+use App\Notifications\PaymentProofNotification;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -17,6 +18,8 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentService
 {
+    public ?string $lastMailError = null;
+
     public function __construct(private SnapGateway $snap, private CollaborationService $collabs) {}
 
     /** UMKM membayar tepat sebesar anggaran (gross = amount). Fee 5% dipotong dari sisi talenta. */
@@ -134,6 +137,7 @@ class PaymentService
         if ($c->status === CollaborationStatus::Completed) {
             throw ValidationException::withMessages(['payment' => 'Kolaborasi sudah selesai dan dana dicairkan.']);
         }
+        $c->loadMissing('project.umkmProfile.user');
         $proofPath = $proof?->store('refund-proofs', 'local');
         DB::transaction(function () use ($payment, $admin, $note, $ref, $proofPath, $c) {
             $payment->forceFill(['status' => PaymentStatus::Refunded])->save();
@@ -144,5 +148,18 @@ class PaymentService
             ], fn ($v) => $v !== null && $v !== ''));
             $this->collabs->releaseSlot($c, 'Pembayaran dikembalikan oleh admin: '.$note, $admin, true);
         });
+
+        $this->lastMailError = PaymentProofNotification::sendSafely(
+            $c->project?->umkmProfile?->user,
+            new PaymentProofNotification(
+                'refund',
+                (string) ($c->project?->title ?? 'Proyek SambungKarya'),
+                (int) $payment->gross_amount,
+                $proofPath,
+                $note,
+                $payment->invoice_no,
+                route('umkm.collaborations.show', $c),
+            )
+        );
     }
 }

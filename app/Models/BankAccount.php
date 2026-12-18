@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -25,9 +26,22 @@ class BankAccount extends Model
 
     public function talentProfile() { return $this->belongsTo(TalentProfile::class); }
 
+    public function safeAccountNumber(): string
+    {
+        try {
+            return (string) $this->account_number;
+        } catch (DecryptException) {
+            return '(Perlu simpan ulang rekening)';
+        }
+    }
+
     public function getMaskedNumberAttribute(): string
     {
-        $n = (string) $this->account_number;
+        $n = $this->safeAccountNumber();
+        if ($n === '(Perlu simpan ulang rekening)') {
+            return $n;
+        }
+
         return str_repeat('•', max(strlen($n) - 4, 0)).substr($n, -4);
     }
 

@@ -64,13 +64,16 @@
                                 </div>
                                 <p class="mt-0.5 truncate text-sm text-ink-600">{{ $o->collaboration->project->title }}</p>
 
+                                @php
+                                    $bankAccount = $o->bankAccount ?? $o->talentProfile->defaultBankAccount ?? $o->talentProfile->bankAccounts->first();
+                                @endphp
                                 <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-                                    @if($o->bankAccount)
+                                    @if($bankAccount)
                                         <span class="inline-flex items-center gap-1.5 rounded-lg bg-mint-50 px-2.5 py-1 font-bold text-forest-700">
-                                            <x-icon name="landmark" class="size-3.5"/>{{ $o->bankAccount->provider }}
+                                            <x-icon name="landmark" class="size-3.5"/>{{ $bankAccount->provider }}
                                         </span>
-                                        <span class="font-semibold text-forest-900">{{ $o->bankAccount->account_name }}</span>
-                                        <span class="rounded-md bg-cream-100 px-2 py-0.5 font-mono font-bold text-forest-900">{{ $o->bankAccount->account_number }}</span>
+                                        <span class="font-semibold text-forest-900">{{ $bankAccount->account_name }}</span>
+                                        <span class="rounded-md bg-cream-100 px-2 py-0.5 font-mono font-bold text-forest-900">{{ $bankAccount->safeAccountNumber() }}</span>
                                     @else
                                         <span class="inline-flex items-center gap-1 rounded-lg bg-danger-soft px-2.5 py-1 font-bold text-danger">
                                             <x-icon name="triangle-alert" class="size-3.5"/>Talenta belum mengisi rekening
@@ -87,29 +90,69 @@
                     </div>
 
                     @if($o->status->value === 'queued')
-                        <form method="POST" action="{{ route('admin.payouts.transfer', $o) }}" enctype="multipart/form-data"
-                              x-data="{ fileName: '' }"
-                              class="grid gap-3 border-t border-line/70 bg-cream-50/75 px-5 py-4 sm:grid-cols-[1fr_1.15fr_auto] sm:items-end sm:px-6">
+                        <form id="payout-form-{{ $o->id }}" method="POST" action="{{ route('admin.payouts.transfer', $o) }}" enctype="multipart/form-data"
+                              x-data="{ fileName: '', needProof: false, warnOpen: false, confirmOpen: false }"
+                              @submit.prevent="if (!fileName) { needProof = true; warnOpen = true; return; } confirmOpen = true"
+                              class="flex flex-col gap-3 border-t border-line/70 bg-cream-50/75 px-5 py-4 sm:flex-row sm:items-end sm:px-6">
                             @csrf
-                            <div>
-                                <label class="field-label !text-xs" for="ref{{ $o->id }}">No. referensi transfer</label>
-                                <input id="ref{{ $o->id }}" name="ref" class="field !py-2.5 !text-sm" placeholder="Contoh: TRF-20261207 (opsional)">
-                            </div>
-
-                            <div>
-                                <span class="field-label !text-xs">Bukti transfer (opsional)</span>
+                            <div class="min-w-0 flex-1">
+                                <span class="field-label !text-xs">Bukti transfer <span class="text-danger">*</span></span>
                                 <label for="pf{{ $o->id }}" class="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-forest-700/35 bg-white px-3.5 py-2 text-sm transition hover:border-forest-700 hover:bg-mint-50/50">
                                     <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-mint-100 text-forest-700">
                                         <x-icon name="upload" class="size-3.5"/>
                                     </span>
-                                    <span class="min-w-0 flex-1 truncate text-xs font-semibold" :class="fileName ? 'text-forest-900' : 'text-ink-600'" x-text="fileName || 'Pilih file gambar / PDF…'"></span>
-                                    <input id="pf{{ $o->id }}" type="file" name="proof" accept="image/*,application/pdf" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''">
+                                    <span class="min-w-0 flex-1 truncate text-xs font-semibold" :class="fileName ? 'text-forest-900' : 'text-ink-600'" x-text="fileName || 'Wajib upload bukti transfer (JPG, PNG, PDF)…'"></span>
+                                    <input id="pf{{ $o->id }}" type="file" name="proof" accept="image/*,application/pdf" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''; if (fileName) needProof = false">
                                 </label>
+                                <p x-show="needProof" x-cloak class="mt-1 text-xs font-semibold text-danger">Bukti transfer wajib diunggah sebelum menandai ditransfer.</p>
                             </div>
 
-                            <button class="btn btn-primary btn-sm whitespace-nowrap" onclick="return confirm('Tandai payout ini sudah ditransfer?')">
+                            <button type="submit" class="btn btn-primary btn-sm shrink-0 whitespace-nowrap">
                                 <x-icon name="circle-check" class="size-4"/>Tandai Ditransfer
                             </button>
+
+                            <template x-teleport="body">
+                                <div x-show="warnOpen" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4" role="alertdialog" aria-modal="true">
+                                    <div class="absolute inset-0 bg-forest-900/50" @click="warnOpen = false" x-transition.opacity></div>
+                                    <div x-show="warnOpen" x-transition:enter="transition duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+                                         x-trap.noscroll="warnOpen" @keydown.escape.window="warnOpen = false"
+                                         class="card relative w-full max-w-md p-6 text-center shadow-lift">
+                                        <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-cream-100 text-accent-700">
+                                            <x-icon name="triangle-alert" class="size-8"/>
+                                        </div>
+                                        <h3 class="mt-4 text-xl font-extrabold text-forest-900">Bukti Transfer Belum Diunggah</h3>
+                                        <p class="mt-2 text-sm leading-relaxed text-ink-600">
+                                            Silakan unggah foto atau PDF bukti transfer terlebih dahulu sebelum menandai payout selesai.
+                                        </p>
+                                        <div class="mt-6 flex justify-center">
+                                            <button type="button" @click="warnOpen = false" class="btn btn-primary btn-sm">Mengerti</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <template x-teleport="body">
+                                <div x-show="confirmOpen" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+                                    <div class="absolute inset-0 bg-forest-900/50" @click="confirmOpen = false" x-transition.opacity></div>
+                                    <div x-show="confirmOpen" x-transition:enter="transition duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+                                         x-trap.noscroll="confirmOpen" @keydown.escape.window="confirmOpen = false"
+                                         class="card relative w-full max-w-md p-6 text-center shadow-lift">
+                                        <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-mint-100 text-forest-700">
+                                            <x-icon name="circle-check" class="size-8"/>
+                                        </div>
+                                        <h3 class="mt-4 text-xl font-extrabold text-forest-900">Konfirmasi Payout</h3>
+                                        <p class="mt-2 text-sm leading-relaxed text-ink-600">
+                                            Tandai payout sebesar <strong class="text-forest-900">{{ rupiah($o->amount) }}</strong> untuk <strong class="text-forest-900">{{ $o->talentProfile->display_name }}</strong> sudah ditransfer dan kirim bukti (<span class="font-semibold text-forest-900" x-text="fileName"></span>) ke email talenta?
+                                        </p>
+                                        <div class="mt-6 flex flex-col-reverse justify-center gap-2 sm:flex-row">
+                                            <button type="button" @click="confirmOpen = false" class="btn btn-outline btn-sm">Batal</button>
+                                            <button type="button" @click="confirmOpen = false; document.getElementById('payout-form-{{ $o->id }}').submit()" class="btn btn-primary btn-sm">
+                                                <x-icon name="circle-check" class="size-4"/>Ya, Tandai Ditransfer
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
                         </form>
                     @elseif($o->proof_path)
                         <div class="flex items-center justify-between border-t border-line/70 bg-mint-50/50 px-5 py-3 sm:px-6">
@@ -258,36 +301,74 @@
                     </div>
 
                     @if($p->status->value === 'paid' && $collab && $collab->status->value !== 'completed')
-                        <form method="POST" action="{{ route('admin.payments.refund', $p) }}" enctype="multipart/form-data"
-                              x-data="{ fileName: '' }"
-                              class="grid gap-3 border-t border-line/70 bg-cream-50/75 px-5 py-4 sm:grid-cols-[1.2fr_0.9fr_1fr_auto] sm:items-end sm:px-6">
+                        <form id="refund-form-{{ $p->id }}" method="POST" action="{{ route('admin.payments.refund', $p) }}" enctype="multipart/form-data"
+                              x-data="{ fileName: '', needProof: false, warnOpen: false, confirmOpen: false }"
+                              @submit.prevent="if (!fileName) { needProof = true; warnOpen = true; return; } confirmOpen = true"
+                              class="flex flex-col gap-3 border-t border-line/70 bg-cream-50/75 px-5 py-4 sm:flex-row sm:items-end sm:px-6">
                             @csrf
-                            <div>
-                                <label class="field-label !text-xs" for="rf-note-{{ $p->id }}">Alasan refund</label>
+                            <div class="min-w-0 flex-1">
+                                <label class="field-label !text-xs" for="rf-note-{{ $p->id }}">Alasan refund <span class="text-danger">*</span></label>
                                 <input id="rf-note-{{ $p->id }}" name="note" required maxlength="500"
                                        class="field !py-2.5 !text-sm"
                                        placeholder="Contoh: Talenta melewati deadline / kesepakatan batal">
                             </div>
-                            <div>
-                                <label class="field-label !text-xs" for="rf-ref-{{ $p->id }}">No. referensi transfer</label>
-                                <input id="rf-ref-{{ $p->id }}" name="ref" maxlength="100"
-                                       class="field !py-2.5 !text-sm"
-                                       placeholder="Contoh: RFD-20261214 (opsional)">
-                            </div>
-                            <div>
-                                <span class="field-label !text-xs">Bukti transfer refund (opsional)</span>
+                            <div class="min-w-0 flex-1">
+                                <span class="field-label !text-xs">Bukti transfer refund <span class="text-danger">*</span></span>
                                 <label for="rf-pf-{{ $p->id }}" class="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-forest-700/35 bg-white px-3.5 py-2 text-sm transition hover:border-forest-700 hover:bg-mint-50/50">
                                     <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-mint-100 text-forest-700">
                                         <x-icon name="upload" class="size-3.5"/>
                                     </span>
-                                    <span class="min-w-0 flex-1 truncate text-xs font-semibold" :class="fileName ? 'text-forest-900' : 'text-ink-600'" x-text="fileName || 'Pilih file gambar / PDF…'"></span>
-                                    <input id="rf-pf-{{ $p->id }}" type="file" name="proof" accept="image/*,application/pdf" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''">
+                                    <span class="min-w-0 flex-1 truncate text-xs font-semibold" :class="fileName ? 'text-forest-900' : 'text-ink-600'" x-text="fileName || 'Wajib upload bukti refund (JPG, PNG, PDF)…'"></span>
+                                    <input id="rf-pf-{{ $p->id }}" type="file" name="proof" accept="image/*,application/pdf" class="sr-only" @change="fileName = $event.target.files[0]?.name || ''; if (fileName) needProof = false">
                                 </label>
+                                <p x-show="needProof" x-cloak class="mt-1 text-xs font-semibold text-danger">Bukti transfer refund wajib diunggah sebelum memproses refund.</p>
                             </div>
-                            <button type="submit" class="btn btn-danger btn-sm whitespace-nowrap"
-                                    onclick="return confirm('Tandai pembayaran ini sudah direfund ke UMKM dan lepas slot proyek?')">
+                            <button type="submit" class="btn btn-danger btn-sm shrink-0 whitespace-nowrap">
                                 <x-icon name="rotate-ccw" class="size-4"/>Proses Refund
                             </button>
+
+                            <template x-teleport="body">
+                                <div x-show="warnOpen" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4" role="alertdialog" aria-modal="true">
+                                    <div class="absolute inset-0 bg-forest-900/50" @click="warnOpen = false" x-transition.opacity></div>
+                                    <div x-show="warnOpen" x-transition:enter="transition duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+                                         x-trap.noscroll="warnOpen" @keydown.escape.window="warnOpen = false"
+                                         class="card relative w-full max-w-md p-6 text-center shadow-lift">
+                                        <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-cream-100 text-accent-700">
+                                            <x-icon name="triangle-alert" class="size-8"/>
+                                        </div>
+                                        <h3 class="mt-4 text-xl font-extrabold text-forest-900">Bukti Refund Belum Diunggah</h3>
+                                        <p class="mt-2 text-sm leading-relaxed text-ink-600">
+                                            Silakan unggah foto atau PDF bukti transfer refund terlebih dahulu sebelum memproses refund.
+                                        </p>
+                                        <div class="mt-6 flex justify-center">
+                                            <button type="button" @click="warnOpen = false" class="btn btn-primary btn-sm">Mengerti</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <template x-teleport="body">
+                                <div x-show="confirmOpen" x-cloak class="fixed inset-0 z-[80] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+                                    <div class="absolute inset-0 bg-forest-900/50" @click="confirmOpen = false" x-transition.opacity></div>
+                                    <div x-show="confirmOpen" x-transition:enter="transition duration-200" x-transition:enter-start="scale-95 opacity-0" x-transition:enter-end="scale-100 opacity-100"
+                                         x-trap.noscroll="confirmOpen" @keydown.escape.window="confirmOpen = false"
+                                         class="card relative w-full max-w-md p-6 text-center shadow-lift">
+                                        <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-danger-soft text-danger">
+                                            <x-icon name="rotate-ccw" class="size-8"/>
+                                        </div>
+                                        <h3 class="mt-4 text-xl font-extrabold text-forest-900">Konfirmasi Refund Dana</h3>
+                                        <p class="mt-2 text-sm leading-relaxed text-ink-600">
+                                            Tandai pembayaran <strong class="text-forest-900">{{ rupiah($p->gross_amount) }}</strong> untuk <strong class="text-forest-900">{{ $umkm?->business_name ?? 'UMKM' }}</strong> sudah direfund, lepas slot proyek, dan kirim bukti (<span class="font-semibold text-forest-900" x-text="fileName"></span>) ke email UMKM?
+                                        </p>
+                                        <div class="mt-6 flex flex-col-reverse justify-center gap-2 sm:flex-row">
+                                            <button type="button" @click="confirmOpen = false" class="btn btn-outline btn-sm">Batal</button>
+                                            <button type="button" @click="confirmOpen = false; document.getElementById('refund-form-{{ $p->id }}').submit()" class="btn btn-danger btn-sm">
+                                                <x-icon name="rotate-ccw" class="size-4"/>Ya, Proses Refund
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
                         </form>
                     @elseif($p->status->value === 'refunded')
                         <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line/70 bg-mint-50/50 px-5 py-3 text-xs sm:px-6">
