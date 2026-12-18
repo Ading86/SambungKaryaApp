@@ -1,0 +1,9 @@
+{
+  "_catatan": "Gabungkan ke package.json hasil Breeze. Jalankan: npm i -D lucide-static @fontsource/plus-jakarta-sans alpinejs @alpinejs/focus",
+  "devDependencies": {
+    "@alpinejs/focus": "^3.14.0",
+    "@fontsource/plus-jakarta-sans": "^5.1.0",
+    "alpinejs": "^3.14.0",
+    "lucide-static": "^0.468.0"
+  }
+}
